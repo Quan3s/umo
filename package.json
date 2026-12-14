@@ -1,0 +1,16 @@
+{
+  "name": "umo-claim",
+  "version": "1.1.0",
+  "description": "UMOCloud claim tool + pool API",
+  "type": "module",
+  "main": "server.mjs",
+  "scripts": {
+    "start": "node server.mjs",
+    "claim": "node umo-claim.mjs"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "pg": "^8.23.1"
+  }
+}
