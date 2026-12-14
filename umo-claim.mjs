@@ -232,7 +232,7 @@ async function claimOne(index) {
     expiresAt: inst?.expTime ? new Date(inst.expTime).toISOString() : null,
     receive: recv.json,
   };
-  fs.appendFileSync(OUT, `${email}|${userId}|${auth.token}${inst ? '|' + inst.instanceCode + '|' + inst.spuName : ''}\n`);
+  fs.appendFileSync(OUT, `${email}|${userId}|${auth.token}${inst ? '|' + inst.instanceCode + '|' + inst.spuName + '|' + (inst.expTime ? new Date(inst.expTime).toISOString() : '') : ''}\n`);
   if (POOL) await savePool(rec);
   log(`[${index}] ✅ ${email} userId=${userId} ${inst ? 'máy ' + inst.instanceCode + ' (' + inst.spuName + ')' : 'no instance'}${POOL ? ' -> pool' : ''}`);
   return rec;
