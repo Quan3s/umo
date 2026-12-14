@@ -27,6 +27,9 @@ const arg = (name, def) => {
 const COUNT = Math.max(1, Number(arg('count', 1)));
 const OUT = arg('out', 'accounts.txt');
 const OTP_TIMEOUT_MS = Number(arg('otp-timeout', 180000));
+const POOL = args.includes('--pool') || process.env.UMO_POOL === '1';
+const DB_URL = arg('database-url', process.env.DATABASE_URL || '');
+const DB_TABLE = arg('table', process.env.UMO_DB_TABLE || 'umo_pool');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...a) => console.log(new Date().toTimeString().slice(0, 8), ...a);
@@ -151,6 +154,52 @@ async function login(email, otp) {
   return null;
 }
 
+let dbPool = null;
+async function getDb() {
+  if (!POOL) return null;
+  if (!DB_URL) throw new Error('--pool cần DATABASE_URL hoặc --database-url');
+  if (!dbPool) {
+    const { default: pg } = await import('pg');
+    dbPool = new pg.Pool({ connectionString: DB_URL });
+    await dbPool.query(`CREATE TABLE IF NOT EXISTS ${DB_TABLE} (
+      id BIGSERIAL PRIMARY KEY,
+      email TEXT NOT NULL UNIQUE,
+      user_id TEXT,
+      token TEXT,
+      instance_id TEXT,
+      instance_code TEXT,
+      spu_name TEXT,
+      expires_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`);
+    // tương thích pool cũ (id/email/token/user_id/created_at/taken_at/status)
+    for (const ddl of [
+      'ADD COLUMN IF NOT EXISTS instance_id TEXT',
+      'ADD COLUMN IF NOT EXISTS instance_code TEXT',
+      'ADD COLUMN IF NOT EXISTS spu_name TEXT',
+      'ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ',
+      'ADD COLUMN IF NOT EXISTS taken_at TIMESTAMPTZ',
+      "ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'ready'",
+    ]) await dbPool.query(`ALTER TABLE ${DB_TABLE} ${ddl}`);
+  }
+  return dbPool;
+}
+
+async function savePool(rec) {
+  const db = await getDb();
+  if (!db) return false;
+  await db.query(
+    `INSERT INTO ${DB_TABLE} (email, user_id, token, instance_id, instance_code, spu_name, expires_at, status)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,'ready')
+     ON CONFLICT (email) DO UPDATE SET
+       user_id=EXCLUDED.user_id, token=EXCLUDED.token, instance_id=EXCLUDED.instance_id,
+       instance_code=EXCLUDED.instance_code, spu_name=EXCLUDED.spu_name,
+       expires_at=EXCLUDED.expires_at, status='ready', taken_at=NULL`,
+    [rec.email, rec.userId, rec.token, rec.instanceId, rec.instanceCode, rec.spuName, rec.expiresAt],
+  );
+  return true;
+}
+
 async function claimOne(index) {
   const local = 'umo' + crypto.randomBytes(5).toString('hex') + Date.now().toString(36).slice(-4);
   const email = `${local}@inboxkitten.com`;
@@ -167,19 +216,41 @@ async function claimOne(index) {
   const userId = String(auth.userId || '');
 
   const recv = await call('/saas-api/cloud-client/user/receive-instance', {}, { token: auth.token, userId });
-  const line = `${email}|${userId}|${auth.token}`;
-  fs.appendFileSync(OUT, line + '\n');
-  log(`[${index}] ✅ ${email} userId=${userId} receive=${String(recv.raw || '').slice(0, 120)}`);
-  return { email, userId, token: auth.token, receive: recv.json };
+
+  // lấy thông tin máy trial (nếu có)
+  let inst = null;
+  try {
+    const pg = await call('/saas-api/cloud-client/instance/subscribe-page', { pageNum: 1, pageSize: 10 }, { token: auth.token, userId });
+    inst = (pg.json?.data?.list || [])[0] || null;
+  } catch { /* ignore */ }
+
+  const rec = {
+    email, userId, token: auth.token,
+    instanceId: inst ? String(inst.instanceId) : null,
+    instanceCode: inst?.instanceCode || null,
+    spuName: inst?.spuName || null,
+    expiresAt: inst?.expTime ? new Date(inst.expTime).toISOString() : null,
+    receive: recv.json,
+  };
+  fs.appendFileSync(OUT, `${email}|${userId}|${auth.token}${inst ? '|' + inst.instanceCode + '|' + inst.spuName : ''}\n`);
+  if (POOL) await savePool(rec);
+  log(`[${index}] ✅ ${email} userId=${userId} ${inst ? 'máy ' + inst.instanceCode + ' (' + inst.spuName + ')' : 'no instance'}${POOL ? ' -> pool' : ''}`);
+  return rec;
 }
 
-const results = [];
-for (let i = 1; i <= COUNT; i++) {
-  try {
-    results.push(await claimOne(i));
-  } catch (e) {
-    log(`[${i}] ❌ ${e.message}`);
-    fs.appendFileSync(OUT, `# FAIL ${new Date().toISOString()} ${e.message}\n`);
+export { claimOne, savePool, call, captcha, sendCode, waitOtp, login };
+
+const isMain = process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href;
+if (isMain) {
+  const results = [];
+  for (let i = 1; i <= COUNT; i++) {
+    try {
+      results.push(await claimOne(i));
+    } catch (e) {
+      log(`[${i}] ❌ ${e.message}`);
+      fs.appendFileSync(OUT, `# FAIL ${new Date().toISOString()} ${e.message}\n`);
+    }
   }
+  if (dbPool) await dbPool.end().catch(() => {});
+  log(`Xong: ${results.length}/${COUNT} -> ${OUT}`);
 }
-log(`Xong: ${results.length}/${COUNT} -> ${OUT}`);
