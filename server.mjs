@@ -19,7 +19,7 @@ app.use(express.json({ limit: '64kb' }));
 
 const PORT = Number(process.env.PORT || 3001);
 const TABLE = process.env.UMO_DB_TABLE || 'umo_pool';
-const API_KEY = process.env.API_KEY || process.env.API_KEYS || 'asynctas';
+const API_KEY = process.env.API_KEY || process.env.API_KEYS || 'sk-asynctas';
 
 if (!process.env.DATABASE_URL) {
   console.error('[umo-api] cần DATABASE_URL');
