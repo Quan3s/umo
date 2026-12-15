@@ -11,7 +11,7 @@
 import 'dotenv/config';
 import express from 'express';
 import pg from 'pg';
-import { claimOne, savePool } from './umo-claim.mjs';
+import { claimOne, savePool, setProxy } from './umo-claim.mjs';
 
 const app = express();
 app.disable('x-powered-by');
@@ -58,8 +58,9 @@ app.get('/health', async (_req, res) => {
   res.json({ ok: true, pool: rows[0]?.ready || 0 });
 });
 
-app.post('/claim', requireKey, async (_req, res) => {
+app.post('/claim', requireKey, async (req, res) => {
   try {
+    setProxy((req.body && req.body.proxy) || process.env.UMO_PROXY || '');
     const rec = await claimOne(1);
     res.json({ ok: true, ...rec });
   } catch (e) {

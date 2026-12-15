@@ -33,7 +33,8 @@ const OTP_TIMEOUT_MS = Number(arg('otp-timeout', 180000));
 const POOL = args.includes('--pool') || process.env.UMO_POOL === '1';
 const DB_URL = arg('database-url', process.env.DATABASE_URL || '');
 const DB_TABLE = arg('table', process.env.UMO_DB_TABLE || 'umo_pool');
-const PROXY = arg('proxy', process.env.UMO_PROXY || '');
+let PROXY = arg('proxy', process.env.UMO_PROXY || '');
+function setProxy(p) { PROXY = String(p || ''); }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...a) => console.log(new Date().toTimeString().slice(0, 8), ...a);
@@ -342,7 +343,7 @@ async function claimOne(index) {
   return rec;
 }
 
-export { claimOne, savePool, call, captcha, sendCode, login };
+export { claimOne, savePool, call, captcha, sendCode, login, setProxy };
 
 const isMain = process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href;
 if (isMain) {
