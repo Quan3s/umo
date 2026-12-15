@@ -18,6 +18,7 @@ const execFileAsync = promisify(execFile);
 const BASE = 'https://app.umocloud.com';
 const SALT = 'yrE=2EK=6GGqmTzeRpVE00AAdBiExPFedOTQO991fE5VWGIR';
 const INBOX_API = 'https://inboxkitten.com/api/v1/mail';
+const MAILTM_API = 'https://api.mail.tm';
 
 const args = process.argv.slice(2);
 const arg = (name, def) => {
@@ -124,6 +125,50 @@ async function inboxList(local) {
   }
 }
 
+async function mailTmJson(path, { method = 'GET', body, token } = {}) {
+  const headers = { accept: 'application/json', 'user-agent': 'Mozilla/5.0' };
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  if (token) headers.authorization = 'Bearer ' + token;
+  const res = await fetch(MAILTM_API + path, {
+    method, headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(20000),
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`mail.tm ${path} ${res.status}: ${text.slice(0, 150)}`);
+  try { return JSON.parse(text); } catch { return null; }
+}
+
+async function createMailTmInbox() {
+  const doms = await mailTmJson('/domains');
+  const items = Array.isArray(doms) ? doms : (doms?.['hydra:member'] || []);
+  const domain = items[0]?.domain;
+  if (!domain) throw new Error('mail.tm không có domain');
+  const address = 'umo' + crypto.randomBytes(5).toString('hex') + '@' + domain;
+  const password = 'Tm@' + crypto.randomBytes(6).toString('hex');
+  await mailTmJson('/accounts', { method: 'POST', body: { address, password } });
+  const tok = await mailTmJson('/token', { method: 'POST', body: { address, password } });
+  return { provider: 'mailtm', address, local: address.split('@')[0], token: tok.token, password };
+}
+
+async function waitOtpMailTm(box, timeoutMs = OTP_TIMEOUT_MS) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeoutMs) {
+    try {
+      const r = await mailTmJson('/messages', { token: box.token });
+      const arr = Array.isArray(r) ? r : (r?.['hydra:member'] || []);
+      for (const m of arr) {
+        const d = await mailTmJson('/messages/' + m.id, { token: box.token });
+        const txt = (d.subject || '') + '\n' + (d.text || '');
+        const mm = txt.match(/\b(\d{6})\b/);
+        if (mm) return mm[1];
+      }
+    } catch { /* ignore */ }
+    await sleep(4000);
+  }
+  return null;
+}
+
 async function waitOtp(local, known, timeoutMs = OTP_TIMEOUT_MS) {
   const t0 = Date.now();
   while (Date.now() - t0 < timeoutMs) {
@@ -202,12 +247,19 @@ async function savePool(rec) {
 
 async function claimOne(index) {
   const local = 'umo' + crypto.randomBytes(5).toString('hex') + Date.now().toString(36).slice(-4);
-  const email = `${local}@inboxkitten.com`;
+  let email = `${local}@inboxkitten.com`;
   const known = new Set((await inboxList(local)).map((m) => m?.storage?.key).filter(Boolean));
   log(`[${index}] ${email}`);
 
-  if (!(await sendCode(email))) throw new Error('send-code failed');
-  const otp = await waitOtp(local, known);
+  let mailBox = null;
+  if (!(await sendCode(email))) {
+    log(`[${index}] ↻ inboxkitten lỗi, chuyển mail.tm...`);
+    mailBox = await createMailTmInbox();
+    email = mailBox.address;
+    log(`[${index}] ${email}`);
+    if (!(await sendCode(email))) throw new Error('send-code failed');
+  }
+  const otp = mailBox ? await waitOtpMailTm(mailBox) : await waitOtp(local, known);
   if (!otp) throw new Error('OTP timeout');
   log(`[${index}] OTP ${otp}`);
 
