@@ -11,7 +11,7 @@
 import 'dotenv/config';
 import express from 'express';
 import pg from 'pg';
-import { claimOne, savePool, setProxy } from './umo-claim.mjs';
+import { claimOne, claimExisting, savePool, setProxy } from './umo-claim.mjs';
 
 const app = express();
 app.disable('x-powered-by');
@@ -61,7 +61,9 @@ app.get('/health', async (_req, res) => {
 app.post('/claim', requireKey, async (req, res) => {
   try {
     setProxy((req.body && req.body.proxy) || process.env.UMO_PROXY || '');
-    const rec = await claimOne(1);
+    const account = String((req.body && req.body.account) || '');
+    // account dạng email|userId|token -> dùng account có sẵn, không reg mới
+    const rec = account.split('|').length >= 3 ? await claimExisting(account) : await claimOne(1);
     res.json({ ok: true, ...rec });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });

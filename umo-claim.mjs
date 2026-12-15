@@ -130,7 +130,7 @@ async function ocrCandidates(buf) {
 /** Lấy captcha + candidates (cùng cuid). */
 async function captcha() {
   const r = await call('/saas-api/cloud-client/auth/get-captcha', { type: 'mail' });
-  if (!r.image) throw new Error('get-captcha: ' + String(r.raw || '').slice(0, 120));
+  if (!r.image) throw new Error(`get-captcha${PROXY ? ' (proxy ' + PROXY + ')' : ''}: ${String(r.raw || 'empty response').slice(0, 120)}`);
   return { cuid: r.cuid, candidates: await ocrCandidates(r.image) };
 }
 
@@ -343,7 +343,39 @@ async function claimOne(index) {
   return rec;
 }
 
-export { claimOne, savePool, call, captcha, sendCode, login, setProxy };
+/**
+ * Dùng account có sẵn (email|userId|token) để nhận instance trial,
+ * không tạo account mới.
+ */
+async function claimExisting(account) {
+  const parts = String(account || '').split('|');
+  const email = parts[0];
+  const userId = parts[1];
+  const token = parts[2];
+  if (!email || !userId || !token) throw new Error('account phải là email|userId|token');
+
+  const recv = await call('/saas-api/cloud-client/user/receive-instance', {}, { token, userId });
+
+  let inst = null;
+  try {
+    const pgRes = await call('/saas-api/cloud-client/instance/subscribe-page', { pageNum: 1, pageSize: 10 }, { token, userId });
+    inst = (pgRes.json?.data?.list || [])[0] || null;
+  } catch { /* ignore */ }
+
+  const rec = {
+    email, userId, token,
+    instanceId: inst ? String(inst.instanceId) : null,
+    instanceCode: inst?.instanceCode || null,
+    spuName: inst?.spuName || null,
+    expiresAt: inst?.expTime ? new Date(inst.expTime).toISOString() : null,
+    receive: recv.json,
+  };
+  if (POOL) await savePool(rec);
+  log(`✅ existing ${email} ${inst ? 'máy ' + inst.instanceCode + ' (' + inst.spuName + ')' : 'no instance'}`);
+  return rec;
+}
+
+export { claimOne, claimExisting, savePool, call, captcha, sendCode, login, setProxy };
 
 const isMain = process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href;
 if (isMain) {
