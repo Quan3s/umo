@@ -1,0 +1,42 @@
+{
+  "baseUrl": "https://app.umocloud.com",
+  "salt": "yrE=2EK=6GGqmTzeRpVE00AAdBiExPFedOTQO991fE5VWGIR",
+  "client": {
+    "cid": "50000",
+    "chnl": "h5_cphone",
+    "cver": "1000000",
+    "locale": "en-US",
+    "clientType": "h5",
+    "clientCode": "ae02b",
+    "tenantId": "242",
+    "clientBrandId": "108",
+    "userAgent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36"
+  },
+  "captcha": {
+    "ocr": true,
+    "maxRounds": 4,
+    "tesseract": "tesseract",
+    "psm": ["8", "7", "13"],
+    "minLength": 4
+  },
+  "mailbox": {
+    "inboxkittenApiBase": "https://inboxkitten.com/api/v1/mail",
+    "inboxkittenDomain": "inboxkitten.com",
+    "mailtmApiBase": "https://api.mail.tm",
+    "otpPattern": "\\b(\\d{6})\\b",
+    "otpTimeoutMs": 180000
+  },
+  "database": {
+    "connectionString": "",
+    "table": "umo_pool"
+  },
+  "server": {
+    "port": 3003,
+    "apiKeys": ["sk-asynctas"],
+    "proxy": ""
+  },
+  "proxy": "",
+  "output": {
+    "file": "accounts.txt"
+  }
+}
