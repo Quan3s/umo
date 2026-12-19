@@ -2,7 +2,7 @@
 
 Tool claim instance **UMOCloud** (`app.umocloud.com`, h5app v2) + API pool PostgreSQL.
 
-- Đăng ký account mới bằng mail tạm (**inboxkitten**, fallback **mail.tm**), giải **captcha ảnh bằng OCR** (tesseract).
+- Đăng ký account mới bằng mail tạm (**Cloudflare Email Worker** của user, fallback **inboxkitten**, rồi **mail.tm**), giải **captcha ảnh bằng OCR** (tesseract).
 - Login, gọi `receive-instance` (trial), đọc instance từ `subscribe-page` và lưu pool.
 - Nhận instance cho account có sẵn (`email|userId|token`) mà không cần đăng ký lại.
 - API + dashboard nhẹ, tích hợp sẵn với repo `autobuy` (`/claim`, `/register`, `/health`).
@@ -18,7 +18,7 @@ src/
   util.mjs               encode kiểu Java, parse account, OTP, validate tên bảng
   logbus.mjs             ring buffer log cho dashboard
   api.mjs                UmoApi: sign, call, captcha OCR, send-code, login, receive-instance
-  mailbox.mjs            InboxKittenBox + MailTmBox
+  mailbox.mjs            CloudflareMailbox + InboxKittenBox + MailTmBox
   db.mjs                 UmoPool (PostgreSQL)
   claim.mjs              claimOne / claimExisting
   dashboard.mjs          HTML dashboard
@@ -135,7 +135,10 @@ node umo-claim.mjs --count 1 --proxy socks5://ip:1080
 | `captcha.ocr` | bật OCR captcha (tắt để chỉ thử thủ công) |
 | `captcha.maxRounds` | số lần refresh captcha trước khi bỏ |
 | `captcha.tesseract` / `captcha.psm` | binary OCR và các chế độ thử |
-| `mailbox.inboxkittenApiBase` / `mailbox.inboxkittenDomain` | mail tạm mặc định |
+| `mailbox.cloudflareDomain` | domain nhận mail qua Cloudflare Email Worker (ưu tiên nếu có) |
+| `mailbox.cloudflareWsUrl` | WebSocket hub worker đẩy mail mới (`wss://.../ws?key=...`) |
+| `mailbox.cloudflareMailFiles` | file jsonl logger ghi mail (đọc thêm ngoài WS) |
+| `mailbox.inboxkittenApiBase` / `mailbox.inboxkittenDomain` | mail tạm fallback |
 | `mailbox.mailtmApiBase` | fallback mail.tm |
 | `mailbox.otpPattern` | regex đọc OTP trong mail |
 | `mailbox.otpTimeoutMs` | timeout chờ OTP |
@@ -190,4 +193,5 @@ Unit test không gọi mạng: sign/encode, parse account, OTP, validate tên b�
 
 - Captcha là ảnh chữ/số; OCR có thể sai, code sẽ thử nhiều đáp án trên cùng session `cuid` rồi refresh.
 - UMO hay chặn IP datacenter → dùng proxy cho claim.
-- Mail OTP: inboxkitten là hộp thư công khai; khi bị UMO từ chối thì tự chuyển mail.tm.
+- Mail OTP: ưu tiên domain Cloudflare của user (mail đi qua Email Worker, đọc bằng WebSocket hub hoặc file jsonl); khi bị UMO từ chối thì tự chuyển inboxkitten rồi mail.tm.
+- `CloudflareMailbox` mở WS trước khi gửi mã để không lỡ mail, local-part dạng `bmh` + 7 ký tự ngẫu nhiên.

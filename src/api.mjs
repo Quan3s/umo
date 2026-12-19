@@ -16,12 +16,12 @@ export class UmoApi {
     this.salt = salt;
     this.client = client;
     this.captchaCfg = captcha;
-    this.proxy = String(proxy || '');
+    this.proxy = String(proxy || '').trim();
     this.log = log;
   }
 
   setProxy(proxy) {
-    this.proxy = String(proxy || '');
+    this.proxy = String(proxy || '').trim();
     return this.proxy;
   }
 
@@ -92,7 +92,13 @@ export class UmoApi {
   /** Gọi qua curl khi cần proxy (fetch không hỗ trợ socks). */
   curlFetch(url, { headers, body }) {
     return new Promise((resolve, reject) => {
-      const args = ['-sS', '-m', '30', '-x', this.proxy, '-X', 'POST', url];
+      // curl -x không nhận user:pass@host ổn định -> tách sang -U.
+      const m = String(this.proxy).match(/^(\w+):\/\/(?:([^:@/]+):([^@/]+)@)?(.+)$/);
+      if (!m) return reject(new Error(`proxy không hợp lệ: ${this.proxy}`));
+      const [, scheme, user, pass, hostport] = m;
+      const args = ['-sS', '-m', '30', '-x', `${scheme}://${hostport}`];
+      if (user) args.push('-U', `${user}:${pass || ''}`);
+      args.push('-X', 'POST', url);
       for (const [k, v] of Object.entries(headers)) args.push('-H', `${k}: ${v}`);
       args.push('--data', body);
       execFile('curl', args, { encoding: 'buffer', maxBuffer: 20 * 1024 * 1024 }, (err, stdout) => {
@@ -182,7 +188,7 @@ export class UmoApi {
     );
     if (!r) return 'fail';
     if (r.json?.code === 0) return 'ok';
-    if (/status":500|Internal Server Error/.test(String(r.raw || ''))) return 'mail';
+    if (r.json?.code === 1009000020 || /status":500|Internal Server Error/.test(String(r.raw || ''))) return 'mail';
     return 'fail';
   }
 

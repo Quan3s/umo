@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { InboxKittenBox, MailTmBox } from '../src/mailbox.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { CloudflareMailbox, InboxKittenBox, MailTmBox } from '../src/mailbox.mjs';
 import { buildRecord } from '../src/claim.mjs';
 import { UmoPool } from '../src/db.mjs';
 
@@ -8,6 +11,30 @@ test('InboxKittenBox tạo địa chỉ từ local + domain', () => {
   const box = new InboxKittenBox({ apiBase: 'https://x', domain: 'inboxkitten.com', local: 'abc' });
   assert.equal(box.provider, 'inboxkitten');
   assert.equal(box.address, 'abc@inboxkitten.com');
+});
+
+test('CloudflareMailbox đọc OTP mới từ file jsonl, bỏ mail cũ/địa chỉ khác', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'umo-cfmail-'));
+  const file = path.join(dir, 'mails.jsonl');
+  const oldMail = { to: 'bmhabc123@mail.example', subject: 'old', raw: 'code 111111', received_at: 1 };
+  fs.writeFileSync(file, JSON.stringify(oldMail) + '\n');
+
+  const box = new CloudflareMailbox({
+    domain: 'mail.example',
+    local: 'bmhabc123',
+    mailFiles: [file],
+    otpPattern: '\\b(\\d{6})\\b',
+  });
+  assert.equal(box.provider, 'cloudflare');
+  assert.equal(box.address, 'bmhabc123@mail.example');
+
+  const known = await box.knownKeys();
+  fs.appendFileSync(file, JSON.stringify({ to: 'other@mail.example', subject: 'x', raw: 'code 222222' }) + '\n');
+  fs.appendFileSync(file, JSON.stringify({ to: 'bmhabc123@mail.example', subject: 'new', raw: 'Your code is 333333' }) + '\n');
+
+  assert.equal(await box.waitOtp(known, 1000), '333333');
+  box.close();
+  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test('MailTmBox giữ address/token', () => {

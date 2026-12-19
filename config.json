@@ -20,6 +20,9 @@
     "minLength": 4
   },
   "mailbox": {
+    "cloudflareDomain": "hquaml.de5.net",
+    "cloudflareWsUrl": "wss://snowy-cloud-f577.qu4n5s.workers.dev/ws?key=asynctas",
+    "cloudflareMailFiles": ["/tmp/ws_mail.log", "/app/vmos/mails.jsonl"],
     "inboxkittenApiBase": "https://inboxkitten.com/api/v1/mail",
     "inboxkittenDomain": "inboxkitten.com",
     "mailtmApiBase": "https://api.mail.tm",

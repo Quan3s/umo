@@ -1,5 +1,6 @@
-/** Mailbox tạm: inboxkitten (mặc định) và mail.tm (fallback). */
+/** Mailbox tạm: Cloudflare Email Worker (hquaml.de5.net), inboxkitten và mail.tm (fallback). */
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import { sleep, extractOtp } from './util.mjs';
 
 function patternRegex(pattern) {
@@ -15,6 +16,166 @@ async function fetchJson(url, opts = {}) {
   const res = await fetch(url, { signal: AbortSignal.timeout(20000), ...opts });
   if (!res.ok) throw new Error(`${url} -> ${res.status}`);
   return res.json();
+}
+
+/** Local-part kiểu BMH Cloud: bmh + 7 ký tự base36 ngẫu nhiên. */
+export function cloudflareLocal() {
+  return 'bmh' + crypto.randomBytes(6).toString('base64url').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 7);
+}
+
+function decodeQuotedPrintable(input) {
+  return String(input)
+    .replace(/=\r?\n/g, '')
+    .replace(/=([0-9A-F]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)));
+}
+
+/** Text để bắt OTP: subject + body (bỏ headers, giải quoted-printable). */
+function mailText(mail) {
+  const raw = decodeQuotedPrintable(mail?.raw || '');
+  const bodyAt = raw.search(/\r?\n\r?\n/);
+  const body = bodyAt >= 0 ? raw.slice(bodyAt) : raw;
+  return `${mail?.subject || ''}\n${body}`;
+}
+
+function mailKey(mail) {
+  return crypto
+    .createHash('sha1')
+    .update(`${mail?.to || ''}|${mail?.received_at || ''}|${mail?.raw || ''}`)
+    .digest('hex');
+}
+
+function readJsonl(file) {
+  let text;
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch {
+    return [];
+  }
+  const out = [];
+  for (const line of text.split('\n')) {
+    const s = line.trim();
+    if (!s) continue;
+    try {
+      out.push(JSON.parse(s));
+    } catch {
+      /* dòng hỏng thì bỏ qua */
+    }
+  }
+  return out;
+}
+
+/**
+ * Mailbox trên domain Cloudflare Email Worker của user (vd hquaml.de5.net).
+ * Nhận mail qua WebSocket hub (wss://.../ws) và/hoặc đọc file jsonl logger ghi ra.
+ */
+export class CloudflareMailbox {
+  constructor({ domain, local, wsUrl = '', mailFiles = [], otpPattern, log = () => {} } = {}) {
+    if (!domain) throw new Error('CloudflareMailbox cần domain');
+    this.domain = domain;
+    this.local = local || cloudflareLocal();
+    this.wsUrl = wsUrl;
+    this.mailFiles = mailFiles.filter(Boolean);
+    this.otpPattern = patternRegex(otpPattern);
+    this.log = log;
+    this.queue = [];
+    this.ws = null;
+    this.pingTimer = null;
+  }
+
+  get provider() {
+    return 'cloudflare';
+  }
+
+  get address() {
+    return `${this.local}@${this.domain}`;
+  }
+
+  static async create(opts = {}) {
+    const box = new CloudflareMailbox(opts);
+    await box.connect();
+    return box;
+  }
+
+  /** Mở WS hub trước khi gửi mã để không lỡ mail. Không có wsUrl thì chỉ đọc file. */
+  async connect() {
+    if (!this.wsUrl || this.ws) return this;
+    try {
+      this.ws = new WebSocket(this.wsUrl);
+    } catch (e) {
+      this.log(`cloudflare ws lỗi: ${e.message}`);
+      this.ws = null;
+      return this;
+    }
+    await new Promise((resolve) => {
+      const timer = setTimeout(resolve, 5000);
+      const done = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      this.ws.addEventListener('open', done, { once: true });
+      this.ws.addEventListener('error', done, { once: true });
+      this.ws.addEventListener('close', done, { once: true });
+    });
+    this.ws.addEventListener('message', (ev) => {
+      try {
+        const m = JSON.parse(String(ev.data));
+        if (m && (m.type === 'mail' || m.to)) this.queue.push(m);
+      } catch {
+        /* pong / text khác thì bỏ qua */
+      }
+    });
+    this.pingTimer = setInterval(() => {
+      if (this.ws?.readyState === 1) this.ws.send('ping');
+    }, 25000);
+    this.pingTimer.unref?.();
+    return this;
+  }
+
+  close() {
+    if (this.pingTimer) clearInterval(this.pingTimer);
+    this.pingTimer = null;
+    try {
+      this.ws?.close();
+    } catch {
+      /* ignore */
+    }
+    this.ws = null;
+  }
+
+  /** Mail đến địa chỉ này (queue WS + các file jsonl). */
+  allMails() {
+    const fromFiles = this.mailFiles.flatMap(readJsonl);
+    return [...fromFiles, ...this.queue];
+  }
+
+  matches(mail) {
+    return String(mail?.to || '').toLowerCase().includes(this.address.toLowerCase());
+  }
+
+  /** Key các mail đã có trước khi gửi mã, để chỉ đọc mail mới. */
+  async knownKeys() {
+    const known = new Set();
+    for (const m of this.allMails()) {
+      if (this.matches(m)) known.add(mailKey(m));
+    }
+    return known;
+  }
+
+  async waitOtp(known = new Set(), timeoutMs = 120000) {
+    const t0 = Date.now();
+    while (Date.now() - t0 < timeoutMs) {
+      for (const m of this.allMails()) {
+        if (!this.matches(m)) continue;
+        const key = mailKey(m);
+        if (known.has(key)) continue;
+        known.add(key);
+        const otp = extractOtp(mailText(m), this.otpPattern);
+        if (otp) return otp;
+      }
+      await sleep(3000);
+    }
+    return null;
+  }
 }
 
 export class InboxKittenBox {

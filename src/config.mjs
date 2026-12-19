@@ -21,6 +21,9 @@ export const DEFAULTS = {
   },
   captcha: { ocr: true, maxRounds: 4, tesseract: 'tesseract', psm: ['8', '7', '13'], minLength: 4 },
   mailbox: {
+    cloudflareDomain: '',
+    cloudflareWsUrl: '',
+    cloudflareMailFiles: [],
     inboxkittenApiBase: 'https://inboxkitten.com/api/v1/mail',
     inboxkittenDomain: 'inboxkitten.com',
     mailtmApiBase: 'https://api.mail.tm',
