@@ -93,9 +93,13 @@ app.post('/claim', requireKey, async (req, res) => {
 
 app.get('/register', requireKey, async (_req, res) => {
   if (!pool) return res.status(503).json({ ok: false, error: 'pool umo chưa bật (cần DATABASE_URL)' });
-  const row = await pool.takeOldest();
-  if (!row) return res.status(503).json({ ok: false, error: 'pool umo chưa có account đủ điều kiện' });
-  res.type('text/plain').send(`${row.email}|${row.user_id ?? ''}|${row.token ?? ''}\n`);
+  try {
+    const row = await pool.takeOldest();
+    if (!row) return res.status(503).json({ ok: false, error: 'pool umo chưa có account đủ điều kiện' });
+    res.type('text/plain').send(`${row.email}|${row.user_id ?? ''}|${row.token ?? ''}\n`);
+  } catch (e) {
+    res.status(500).json({ ok: false, error: e.message });
+  }
 });
 
 // Tạo share code (hoặc share thẳng cho account nhận) từ account đã claim.

@@ -60,12 +60,12 @@ Auth: header `x-api-key`, hoặc `?apikey=` / `?token=`. Key lấy từ `API_KEY
 
 ```bash
 # claim account mới
-curl -X POST http://localhost:3001/claim \
+curl -X POST http://localhost:3003/claim \
   -H 'Content-Type: application/json' -H 'x-api-key: sk-asynctas' \
   -d '{"proxy":"socks5://ip:1080"}'
 
 # nhận instance cho account có sẵn (không reg mới)
-curl -X POST http://localhost:3001/claim \
+curl -X POST http://localhost:3003/claim \
   -H 'Content-Type: application/json' -H 'x-api-key: sk-asynctas' \
   -d '{"account":"email@x.com|62202793|TOKEN"}'
 
