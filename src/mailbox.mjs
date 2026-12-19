@@ -80,6 +80,7 @@ export class CloudflareMailbox {
     this.queue = [];
     this.ws = null;
     this.pingTimer = null;
+    this.closed = false;
   }
 
   get provider() {
@@ -124,6 +125,12 @@ export class CloudflareMailbox {
         /* pong / text khác thì bỏ qua */
       }
     });
+    this.ws.addEventListener('close', () => {
+      this.ws = null;
+      if (this.closed) return;
+      const timer = setTimeout(() => this.connect().catch(() => {}), 5000);
+      timer.unref?.();
+    });
     this.pingTimer = setInterval(() => {
       if (this.ws?.readyState === 1) this.ws.send('ping');
     }, 25000);
@@ -132,6 +139,7 @@ export class CloudflareMailbox {
   }
 
   close() {
+    this.closed = true;
     if (this.pingTimer) clearInterval(this.pingTimer);
     this.pingTimer = null;
     try {
